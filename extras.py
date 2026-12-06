@@ -50,16 +50,97 @@ def timer():
         if end and not left: st.success('¡Tiempo cumplido! Descansa y muévete un poco.')
     clock()
 
+DICTADOS_AMPLIADOS = [
+('B y V','Bruno vive cerca del bosque. Su bicicleta es verde. El viernes visitará a su abuela.'),
+('B y V','Beatriz bebe agua después de jugar. Vio un barco blanco. Volvió a casa muy contenta.'),
+('H','Hugo hizo una hoguera con su padre. Había mucho humo. Hoy han recogido las hojas.'),
+('H','La hormiga encontró una hoja. Había hielo en el camino. Su hermana la ayudó.'),
+('G y J','Jorge juega con su gato. La jirafa come hojas. Genoveva recoge girasoles.'),
+('G y J','El gigante llevaba un jersey rojo. Julia guardó las tijeras. Después dibujó un jardín.'),
+('C y Z','Celia compró cerezas. El zorro cruzó el camino. Cinco peces nadaban cerca.'),
+('R y RR','El perro corre por la carretera. Rosa recoge rosas. El carro tiene ruedas grandes.'),
+('LL y Y','La lluvia cayó sobre la calle. Yolanda llevó una llave. El payaso sonrió.'),
+('M antes de P y B','Amparo compró una lámpara. El campo estaba limpio. También llevó un sombrero.'),
+('Tildes','El sábado vimos un pájaro. Mi lápiz cayó al suelo. Mamá preparó un bocadillo.'),
+('Tildes','El árbol crece junto al río. Nicolás encontró un caracol. Después escuchó música.'),
+('Mayúsculas','Carla vive en Puerto de Sagunto. El lunes visitó Valencia. Su amiga Ana fue con ella.'),
+('Animales','El conejo blanco salió de su casa. Encontró una zanahoria junto al árbol. Después volvió con sus amigos.'),
+('Dinosaurios','Un dinosaurio pequeño caminaba por el valle. Vio un lago brillante. Allí encontró a su familia.'),
+('Fantasía','La princesa abrió una puerta secreta. Un unicornio dormía en el jardín. Juntos buscaron una estrella.'),
+('Colegio','La profesora escribió tres palabras en la pizarra. Los niños abrieron sus cuadernos. Todos trabajaron con atención.'),
+('Naturaleza','El viento movía las ramas. Las nubes cubrieron el cielo. Pronto comenzó a llover.'),
+('Invierno','La nieve cubrió las montañas. Los niños hicieron un muñeco. Al volver tomaron chocolate caliente.'),
+('Aventura','Lucía encontró un mapa antiguo. Siguió un sendero hasta el río. Allí descubrió una caja de madera.'),
+('Preguntas y exclamaciones','¿Dónde está mi mochila? ¡La encontré debajo de la mesa! Ahora puedo ir al colegio.'),
+('Repaso general','El miércoles fuimos a la biblioteca. Elegimos un cuento de aventuras. Al llegar a casa, leímos juntos. Fue una tarde estupenda.'),
+('Repaso general','Mi abuelo cultiva tomates y zanahorias. Cada mañana riega las plantas. Ayer recogimos una cesta llena. Después preparamos una ensalada.'),
+('Repaso general','El pequeño dragón tenía miedo de volar. Sus amigos lo animaron. Poco a poco abrió las alas. ¡Por fin llegó a la montaña!'),
+]
+
 def dictation(s,save):
     import streamlit.components.v1 as components
-    st.header('🎧 Dictados'); idx=st.selectbox('Dictado',range(len(DICTADOS)),format_func=lambda i:f'Dictado {i+1}'); phrase=DICTADOS[idx]
-    import json
-    components.html('<button onclick="speak()">🔊 Escuchar dictado</button><script>function speak(){speechSynthesis.cancel();let u=new SpeechSynthesisUtterance('+json.dumps(phrase,ensure_ascii=True)+');u.lang="es-ES";u.rate=0.75;speechSynthesis.speak(u)}</script>',height=55)
-    st.caption('Audio mediante la voz del navegador; depende del dispositivo.')
-    answer=st.text_area('Escribe lo que escuchas',key='dict'+str(idx))
-    if st.button('Corregir dictado'):
+    import json, re, hashlib, unicodedata, difflib, html
+    st.header('🎧 Taller de dictados')
+    mode=st.radio('Origen del dictado',['Preparados','Escribir texto','Importar archivo'],horizontal=True)
+    text=''
+    if mode=='Preparados':
+        idx=st.selectbox('Elige un dictado',range(len(DICTADOS_AMPLIADOS)),format_func=lambda i:f'{i+1:02d} · {DICTADOS_AMPLIADOS[i][0]}')
+        text=DICTADOS_AMPLIADOS[idx][1]
+    elif mode=='Escribir texto':
+        text=st.text_area('Texto del adulto (ocúltalo antes de empezar)',height=150,key='dict_custom')
+    else:
+        f=st.file_uploader('Archivo de texto',type=['txt','docx','pdf'],key='dict_upload')
+        if f:
+            try:
+                if f.size>5_000_000: raise ValueError('Máximo 5 MB')
+                raw=f.getvalue(); ext=f.name.lower().rsplit('.',1)[-1]
+                if ext=='txt':
+                    try: text=raw.decode('utf-8-sig')
+                    except UnicodeDecodeError: text=raw.decode('cp1252')
+                elif ext=='docx':
+                    from docx import Document
+                    text='\n'.join(p.text for p in Document(io.BytesIO(raw)).paragraphs)
+                else:
+                    from pypdf import PdfReader
+                    text='\n'.join(p.extract_text() or '' for p in PdfReader(io.BytesIO(raw)).pages)
+                if not text.strip(): raise ValueError('No se encontró texto. Los PDF escaneados requieren OCR externo.')
+                with st.expander('Revisar texto importado (adulto)'): st.text(text)
+            except Exception as e: st.error(str(e)); return
+    if not text.strip(): st.info('Selecciona o introduce un texto para empezar.'); return
+    if len(text)>12000: st.warning('El texto supera 12.000 caracteres. Divídelo en varios dictados.'); return
+    if st.button('Preparar / empezar nuevo dictado',key='dict_start'):
+        st.session_state.dict_active=text.strip(); st.session_state.dict_run=uuid.uuid4().hex; st.session_state.pop('dict_result',None)
+    active=st.session_state.get('dict_active')
+    if not active: return
+    if active!=text.strip(): st.info('Pulsa Preparar para utilizar el nuevo texto. Mientras tanto se mantiene el dictado anterior.')
+    run=st.session_state.dict_run
+    phrases=[p.strip() for p in re.split(r'(?<=[.!?…])\s+|\n+',active) if p.strip()]
+    st.caption(f'{len(phrases)} frases · Escucha, escribe y corrige al terminar.')
+    rate=st.select_slider('Velocidad',[0.55,0.7,0.85,1.0],value=0.7,format_func=lambda v:f'{v:g}×')
+    pause=st.slider('Pausa entre frases (segundos)',2,15,5)
+    payload=json.dumps(phrases,ensure_ascii=True).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
+    player='''<style>button{padding:10px;margin:4px;border:0;border-radius:12px;background:#e9def8;color:#35224e;font:15px sans-serif;cursor:pointer}#status{font:15px sans-serif;color:#555}</style>
+    <button onclick="play(false)">🔊 Escuchar todo</button><button onclick="one()">▶ Frase actual</button><button onclick="prev()">◀ Anterior</button><button onclick="next()">Siguiente ▶</button><button onclick="stop()">■ Detener</button><p id="status"></p>
+    <script>const phrases=PAYLOAD;let i=0,t=null,token=0;const rate=RATE,pause=PAUSE;function status(){document.getElementById('status').textContent='Frase '+(i+1)+' de '+phrases.length}function stop(){token++;clearTimeout(t);speechSynthesis.cancel()}function speak(all,k){if(k!==token)return;status();let u=new SpeechSynthesisUtterance(phrases[i]);u.lang='es-ES';u.rate=rate;let v=speechSynthesis.getVoices().find(v=>v.lang==='es-ES');if(v)u.voice=v;u.onend=()=>{if(all&&k===token&&i<phrases.length-1)t=setTimeout(()=>{i++;speak(true,k)},pause*1000)};u.onerror=()=>{document.getElementById('status').textContent='Audio interrumpido o voz no disponible. Pulsa escuchar de nuevo.'};speechSynthesis.speak(u)}function play(){stop();i=0;speak(true,token)}function one(){stop();speak(false,token)}function prev(){stop();i=Math.max(0,i-1);status();one()}function next(){stop();i=Math.min(phrases.length-1,i+1);status();one()}status();</script>'''
+    components.html(player.replace('PAYLOAD',payload).replace('RATE',str(rate)).replace('PAUSE',str(pause)),height=150)
+    st.caption('La voz depende del navegador. Frase actual permite repetir tantas veces como quieras.')
+    answer=st.text_area('Escribe aquí lo que escuchas',height=220,key='dict_answer_'+run)
+    if st.button('Corregir dictado',key='dict_correct'):
         if not answer.strip(): st.warning('Escribe primero el dictado.'); return
-        ok=answer.strip()==phrase; st.write('✅ ¡Perfecto!' if ok else 'Revisa mayúsculas, tildes y puntuación.'); st.info(phrase); s['attempts'].append(dict(id=uuid.uuid4().hex,topic='Dictado',score=int(ok),total=1,date=dt.date.today().isoformat(),task='libre')); save()
+        norm=lambda x: ' '.join(unicodedata.normalize('NFC',x).split())
+        expected=norm(active).split(); actual=norm(answer).split()
+        matcher=difflib.SequenceMatcher(None,expected,actual,autojunk=False)
+        hits=sum(b.size for b in matcher.get_matching_blocks()); total=max(len(expected),len(actual),1)
+        st.session_state.dict_result=(run,answer,hits,total)
+        s['attempts'].append(dict(id=uuid.uuid4().hex,topic='Dictado',score=hits,total=total,date=dt.date.today().isoformat(),task='libre')); save()
+    result=st.session_state.get('dict_result')
+    if result and result[0]==run:
+        _,submitted,hits,total=result
+        st.metric('Palabras coincidentes',f'{hits}/{total}')
+        st.success('¡Perfecto!') if hits==total else st.info('Revisa las palabras, mayúsculas, tildes y signos de puntuación.')
+        st.write('Texto correcto:'); st.text(active)
+        st.write('Comparación (− tu texto / + texto correcto):')
+        st.code('\n'.join(x for x in difflib.ndiff(submitted.split(),active.split()) if not x.startswith('? ')),language=None)
 
 def memory(s,save):
     st.header('🧠 Memoria de parejas'); pairs=['2 × 3','6','4 × 3','12','5 × 4','20','7 × 3','21','8 × 4','32','9 × 5','45']
