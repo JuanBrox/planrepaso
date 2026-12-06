@@ -232,7 +232,7 @@ def worksheet_questions(topic, seed, level):
         qs = [(q,a,r.sample(o,len(o)) if o else None) for q,a,o in qs]
     return passage, qs
 
-def printable():
+def printable(s,save):
     st.header('🖨️ Fichas imprimibles'); topic=st.selectbox('Contenido',list(LESSONS),key='print_topic'); seed=st.session_state.setdefault('pdfseed_'+topic,uuid.uuid4().hex)
     level=st.selectbox('Dificultad',['Inicial','Normal','Avanzada'],index=1,key='pdf_level') if topic in list(LESSONS)[4:] else 'Normal'
     if st.button('Otra ficha'): st.session_state['pdfseed_'+topic]=uuid.uuid4().hex;st.rerun()
@@ -243,8 +243,19 @@ def printable():
     if passage:
         st.caption(f'{len(passage.split())} palabras · Tiempo orientativo: 3–5 minutos')
         st.info(passage)
-    for i,(q,_,opts) in enumerate(qs,1):
-        st.markdown(f'**{i}. {q}**')
-        if opts: st.write('  ·  '.join(opts))
-        else: st.caption('________________________________')
-    st.download_button('Descargar ficha de '+topic,pdf,f'ficha-{slug}.pdf','application/pdf',key='pdf_download_'+slug+'_'+seed+'_'+level,on_click='ignore')
+    import resultados
+    # Las preguntas abiertas de la ficha impresa requieren valoración humana.
+    # En modo interactivo se usan preguntas con una solución inequívoca.
+    mode=st.radio('Modo',['Responder en pantalla','Vista para imprimir'],horizontal=True,key='worksheet_mode')
+    if mode=='Responder en pantalla':
+        if any(not opts and not a.isdigit() for q,a,opts in qs):
+            passage,qs=generate(topic,seed,level)
+            pdf=worksheet_pdf(topic,passage,qs)
+            st.caption('Versión interactiva con respuestas objetivas; el PDF descargado corresponde a esta versión.')
+        resultados.quiz(s,save,topic,passage,qs,'sheet_'+slug+'_'+seed+'_'+level,level=level)
+    else:
+        for i,(q,_,opts) in enumerate(qs,1):
+            st.markdown(f'**{i}. {q}**')
+            if opts: st.write(' · '.join(opts))
+            else: st.caption('________________________________')
+    st.download_button('Descargar ficha de '+topic,pdf,f'ficha-{slug}.pdf','application/pdf',key='pdf_download_'+slug+'_'+seed+'_'+level+'_'+mode,on_click='ignore')

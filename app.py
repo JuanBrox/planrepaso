@@ -7,6 +7,7 @@ import urllib.parse
 from practice import LESSONS, generate, suggested
 import uuid
 import extras
+import resultados
 
 st.set_page_config(page_title='Misión Súper Repaso',page_icon='🦄',layout='wide')
 TOPICS=['Sustantivos','Adjetivos','Sílaba tónica','Comprensión lectora','Sumas','Restas','Tablas de multiplicar','Multiplicaciones','Divisiones']
@@ -57,7 +58,7 @@ st.caption('Carla · 3.º de Primaria · Diciembre 2026')
 if 'storage' not in st.secrets: st.info('Modo sesión: descarga una copia JSON antes de cerrar. Puedes activar guardado permanente con Supabase.')
 completed=sum(t['done'] for t in s['tasks']); a,b,c=st.columns(3);a.metric('Tareas realizadas',f'{completed}/{len(s["tasks"])}');b.metric('Estrellas',len(s['stars']));c.metric('Contenidos dominados',sum(v=='Dominado' for v in s['levels'].values()))
 st.progress(completed/max(1,len(s['tasks'])))
-page=st.sidebar.radio('Menú',['📅 Calendario','🎮 Practicar','📝 Tareas','📚 Seguimiento','⭐ Recompensas','📷 Fichas','⏳ Concentración','🎧 Dictados','🧠 Memoria','🖨️ Imprimir','💾 Copias'])
+page=st.sidebar.radio('Menú',['📅 Calendario','🎮 Practicar','📝 Tareas','📚 Seguimiento','⭐ Recompensas','📷 Fichas','⏳ Concentración','🎧 Dictados','🧠 Memoria','🖨️ Imprimir','📊 Puntuaciones','💾 Copias'])
 if page=='📅 Calendario':
     month=st.date_input('Mes del calendario',dt.date(2026,12,1),key='month');st.subheader(month.strftime('%m / %Y'))
     cols=st.columns(7)
@@ -97,28 +98,7 @@ elif page=='🎮 Practicar':
     seed=st.session_state.quiz_seed
     passage,questions=generate(topic,seed,level)
     if passage: st.info(passage)
-    with st.form('quiz'+seed):
-        answers=[]
-        for i,(q,a,opts) in enumerate(questions):
-            st.markdown(f'**{i+1}. {q}**')
-            answers.append(st.radio('Respuesta',opts,index=None,key=seed+str(i),label_visibility='collapsed') if opts else st.text_input('Respuesta',key=seed+str(i)))
-        submitted=st.form_submit_button('Comprobar respuestas')
-    if submitted:
-        if any(x is None or not str(x).strip() for x in answers): st.warning('Completa todas las respuestas.')
-        else:
-            score=sum(str(x).strip().casefold()==a.casefold() for x,(_,a,_) in zip(answers,questions))
-            st.session_state.quiz_result=(score,answers)
-            if not any(a.get('id')==seed for a in s['attempts']):
-                s['attempts'].append(dict(id=seed,topic=topic,score=score,total=len(questions),date=dt.date.today().isoformat(),task=chosen));save()
-    result=st.session_state.get('quiz_result')
-    if result:
-        score,answers=result
-        st.metric('Aciertos',f'{score}/{len(questions)}');st.progress(score/len(questions))
-        if score==len(questions): st.success('¡Misión conseguida!');st.balloons()
-        else: st.info('¡Buen esfuerzo! Revisa las respuestas y vuelve a intentarlo.')
-        for i,(q,a,_) in enumerate(questions):
-            if str(answers[i]).strip().casefold()==a.casefold(): st.write(f'✅ {q}: {a}')
-            else: st.write(f'💡 {q} — respuesta correcta: {a}')
+    resultados.quiz(s,save,topic,passage,questions,'practice_'+seed,task=chosen,source='Práctica',level=level)
     if task and st.button('Marcar tarea como realizada (incluidas las fichas del colegio)'):
         task['done']=True;save();st.success('Tarea completada')
     if s['attempts']:
@@ -160,7 +140,8 @@ elif page=='📷 Fichas': extras.sheets(s,save)
 elif page=='⏳ Concentración': extras.timer()
 elif page=='🎧 Dictados': extras.dictation(s,save)
 elif page=='🧠 Memoria': extras.memory(s,save)
-elif page=='🖨️ Imprimir': extras.printable()
+elif page=='🖨️ Imprimir': extras.printable(s,save)
+elif page=='📊 Puntuaciones': resultados.dashboard(s,save)
 else:
     st.download_button('Descargar copia JSON',json.dumps(s,ensure_ascii=False,indent=2),'repaso.json','application/json')
     file=st.file_uploader('Restaurar copia',type='json')
