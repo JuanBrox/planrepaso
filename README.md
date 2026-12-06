@@ -32,3 +32,5 @@ Sube también practice.py junto a app.py. Conserva los Secrets y la tabla existe
 
 ## Versión 3
 Sube los cinco archivos al mismo repositorio. Conserva Secrets y tabla existentes. Haz una copia JSON antes. Las fichas se comprimen y se guardan en el JSON de Supabase (límite agregado 8 MB de base64); no requiere bucket. Evita editar desde dos dispositivos a la vez. Dictados usan voz del navegador. La dificultad cambia las operaciones matemáticas, no las preguntas de Lengua. Las fichas de profesora se visualizan y descargan, sin OCR ni corrección automática. El temporizador funciona mientras la sesión está abierta. No se ha probado el despliegue remoto.
+
+Versión 3.2: fichas ilustradas en color y selector de dificultad para matemáticas. Sustituir extras.py; sin cambios en Supabase.

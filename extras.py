@@ -78,22 +78,68 @@ def memory(s,save):
     st.write(f'Parejas: {len(ss.matched)//2}/6 · Intentos: {ss.moves}')
     if len(ss.matched)==12: st.success('¡Todas las parejas encontradas!')
 
-def printable():
-    st.header('🖨️ Fichas imprimibles'); topic=st.selectbox('Contenido',list(LESSONS)); seed=st.session_state.setdefault('pdfseed',uuid.uuid4().hex)
-    if st.button('Otra ficha'): st.session_state.pdfseed=uuid.uuid4().hex;st.rerun()
-    passage,qs=generate(topic,seed); out=io.BytesIO(); c=canvas.Canvas(out,pagesize=A4)
-    import textwrap
+def worksheet_pdf(topic, passage, qs):
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.colors import HexColor, white
+    from reportlab.graphics.shapes import Drawing, Circle, Ellipse, Polygon, Rect, Line
+    from xml.sax.saxutils import escape
+    import math
+    language = topic in list(LESSONS)[:4]
+    accent = HexColor('#7955A6' if language else '#247D70')
+    pale = HexColor('#F3EAFB' if language else '#E4F5EF')
+    ink = HexColor('#27354A')
+    colors = ['#F3EAFB','#E5F3FC','#FFF0D9','#E4F5EF','#FCE7EC']
+    def star(x,y,r):
+        pts=[]
+        for i in range(10):
+            a=math.pi/2+i*math.pi/5; rr=r if i%2==0 else r*.43; pts.extend([x+rr*math.cos(a),y+rr*math.sin(a)])
+        return Polygon(pts,fillColor=HexColor('#F4BD49'),strokeColor=None)
+    def mascot():
+        d=Drawing(86,68)
+        if language:
+            for x in [32,48]:
+                d.add(Ellipse(x,49,7,17,fillColor=white,strokeColor=accent));d.add(Ellipse(x,51,3,11,fillColor=HexColor('#F5B9D2'),strokeColor=None))
+            d.add(Ellipse(40,25,25,20,fillColor=white,strokeColor=accent))
+            for x in [31,49]: d.add(Circle(x,28,2.5,fillColor=ink,strokeColor=None));d.add(Circle(x,19,4,fillColor=HexColor('#F5B9D2'),strokeColor=None))
+            d.add(Circle(40,22,3,fillColor=accent,strokeColor=None))
+        else:
+            green=HexColor('#79C6A0')
+            d.add(Polygon([9,17,29,30,39,12],fillColor=green,strokeColor=None));d.add(Ellipse(42,22,23,15,fillColor=green,strokeColor=None));d.add(Rect(49,20,13,28,fillColor=green,strokeColor=None));d.add(Ellipse(61,47,19,13,fillColor=green,strokeColor=None));d.add(Circle(67,50,3,fillColor=ink,strokeColor=None));d.add(Line(65,42,76,42,strokeColor=ink));
+            for x in [33,52]: d.add(Rect(x,4,9,15,rx=3,ry=3,fillColor=green,strokeColor=None))
+            for x in [29,39,49]: d.add(Circle(x,27,3,fillColor=accent,strokeColor=None))
+        d.add(star(10,55,7));return d
+    def p(t,size=12,bold=False,color=ink):
+        return Paragraph(escape(str(t)).replace('\n','<br/>'),ParagraphStyle('x',fontName='Helvetica-Bold' if bold else 'Helvetica',fontSize=size,leading=size*1.3,textColor=color))
+    def card(content,bg):
+        t=Table([[content]],colWidths=[511]);t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),bg),('LEFTPADDING',(0,0),(-1,-1),12),('RIGHTPADDING',(0,0),(-1,-1),12),('TOPPADDING',(0,0),(-1,-1),8),('BOTTOMPADDING',(0,0),(-1,-1),8)]));return t
+    out=io.BytesIO(); doc=SimpleDocTemplate(out,pagesize=A4,leftMargin=42,rightMargin=42,topMargin=32,bottomMargin=40)
+    story=[]
     for solutions in [False,True]:
-        y=790;c.setFont('Helvetica-Bold',18);c.drawString(40,y,('Soluciones: ' if solutions else 'Misión Súper Repaso: ')+topic);y-=35;c.setFont('Helvetica',12)
-        if not solutions: c.drawString(40,y,'Nombre: _____________________  Fecha: __________');y-=30
-        if passage and not solutions:
-            for line in textwrap.wrap(passage,85): c.drawString(40,y,line);y-=16
-            y-=15
+        if solutions: story.append(PageBreak())
+        header=Table([[[p('MISIÓN SÚPER REPASO  •  3.º PRIMARIA',10,True,accent),Spacer(1,5),p(('Soluciones: ' if solutions else '')+topic,23,True),p('Guía de corrección' if solutions else '¡Cada pequeño paso cuenta!',11)],mascot()]],colWidths=[410,101]);header.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),pale),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),12)]));story.extend([header,Spacer(1,12)])
+        if not solutions:
+            story.extend([p('Nombre: __________________________    Fecha: ______________',11),Spacer(1,8),p('Lee y marca la respuesta correcta.' if language else 'Resuelve las operaciones. Puedes usar el espacio para calcular.',11),Spacer(1,8)])
+            if passage: story.extend([card([p('Lee con atención',12,True,accent),Spacer(1,4),p(passage,11)],pale),Spacer(1,8)])
         for i,(q,a,opts) in enumerate(qs):
-            for line in textwrap.wrap(f'{i+1}. {q}',85): c.drawString(40,y,line);y-=17
-            if solutions: c.drawString(55,y,a)
-            elif opts: c.drawString(55,y,' / '.join(opts))
-            else: c.drawString(55,y,'___________________')
-            y-=48
-        c.showPage()
-    c.save();st.download_button('Descargar ficha PDF con soluciones',out.getvalue(),'ficha.pdf','application/pdf')
+            content=[p(f'{i+1}.  {q}',13,True)]
+            if solutions: content.extend([Spacer(1,5),p('Respuesta: '+a,12,True,accent)])
+            elif opts: content.extend([Spacer(1,6),p('     '.join('□ '+o for o in opts).replace('□','[ ]'),11)])
+            else: content.extend([Spacer(1,18),p('Resultado: ____________________',12)])
+            story.extend([KeepTogether([card(content,HexColor(colors[i%5])),Spacer(1,8)])])
+        if not solutions: story.extend([Spacer(1,4),p('Mi esfuerzo de hoy:   [ ] Bien    [ ] Muy bien    [ ] ¡Lo he intentado!',11,True,accent)])
+    def footer(c,doc):
+        c.setFillColor(accent);c.setFont('Helvetica',9);c.drawString(42,22,'Misión Súper Repaso  |  Aprende a tu ritmo');c.drawRightString(553,22,str(doc.page))
+    doc.build(story,onFirstPage=footer,onLaterPages=footer);return out.getvalue()
+
+def printable():
+    st.header('🖨️ Fichas imprimibles'); topic=st.selectbox('Contenido',list(LESSONS),key='print_topic'); seed=st.session_state.setdefault('pdfseed_'+topic,uuid.uuid4().hex)
+    level=st.selectbox('Dificultad',['Inicial','Normal','Avanzada'],index=1,key='pdf_level') if topic in list(LESSONS)[4:] else 'Normal'
+    if st.button('Otra ficha'): st.session_state['pdfseed_'+topic]=uuid.uuid4().hex;st.rerun()
+    passage,qs=generate(topic,seed,level); pdf=worksheet_pdf(topic,passage,qs)
+    import unicodedata
+    slug=unicodedata.normalize('NFKD',topic).encode('ascii','ignore').decode().lower().replace(' ','-')
+    st.caption('Ficha preparada: '+topic)
+    if passage: st.info(passage)
+    for q,_,_ in qs: st.write(q)
+    st.download_button('Descargar ficha de '+topic,pdf,f'ficha-{slug}.pdf','application/pdf',key='pdf_download_'+slug+'_'+seed+'_'+level,on_click='ignore')
