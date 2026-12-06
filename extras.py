@@ -201,7 +201,8 @@ def worksheet_pdf(topic, passage, qs):
         header=Table([[[p('MISIÓN SÚPER REPASO  •  3.º PRIMARIA',10,True,accent),Spacer(1,5),p(('Soluciones: ' if solutions else '')+topic,23,True),p('Guía de corrección' if solutions else '¡Cada pequeño paso cuenta!',11)],mascot()]],colWidths=[410,101]);header.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),pale),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),12)]));story.extend([header,Spacer(1,12)])
         if not solutions:
             story.extend([p('Nombre: __________________________    Fecha: ______________',11),Spacer(1,8),p('Lee cada enunciado y responde según las instrucciones.' if language else 'Resuelve las operaciones. Puedes usar el espacio para calcular.',11),Spacer(1,8)])
-            if passage: story.extend([card([p('Lee con atención',12,True,accent),Spacer(1,4),p(passage,11)],pale),Spacer(1,8)])
+            if passage:
+                story.extend([card([p('Lee con atención',12,True,accent),Spacer(1,4),p(passage,12)],pale),PageBreak(),p('Ahora responde a las preguntas',18,True,accent),Spacer(1,12)])
         for i,(q,a,opts) in enumerate(qs):
             content=[p(f'{i+1}.  {q}',13,True)]
             if solutions: content.extend([Spacer(1,5),p('Respuesta: '+a,12,True,accent)])
@@ -239,7 +240,9 @@ def printable():
     import unicodedata
     slug=unicodedata.normalize('NFKD',topic).encode('ascii','ignore').decode().lower().replace(' ','-')
     st.caption('Ficha preparada: '+topic)
-    if passage: st.info(passage)
+    if passage:
+        st.caption(f'{len(passage.split())} palabras · Tiempo orientativo: 3–5 minutos')
+        st.info(passage)
     for i,(q,_,opts) in enumerate(qs,1):
         st.markdown(f'**{i}. {q}**')
         if opts: st.write('  ·  '.join(opts))
