@@ -4,6 +4,9 @@ import json
 import calendar
 import urllib.request
 import urllib.parse
+from practice import LESSONS, generate, suggested
+import uuid
+import extras
 
 st.set_page_config(page_title='Misión Súper Repaso',page_icon='🦄',layout='wide')
 TOPICS=['Sustantivos','Adjetivos','Sílaba tónica','Comprensión lectora','Sumas','Restas','Tablas de multiplicar','Multiplicaciones','Divisiones']
@@ -23,6 +26,14 @@ def remote(method='GET',data=None):
     req=urllib.request.Request(url,headers=headers,method=method,data=json.dumps(data).encode() if data is not None else None)
     with urllib.request.urlopen(req,timeout=10) as r: return json.loads(r.read() or b'[]')
 
+if 'auth' in st.secrets:
+    import hmac
+    if not st.session_state.get('authenticated'):
+        password=st.text_input('Contraseña familiar',type='password')
+        if st.button('Entrar'):
+            if hmac.compare_digest(password,str(st.secrets['auth']['password'])): st.session_state.authenticated=True;st.rerun()
+            else: st.error('Contraseña incorrecta')
+        st.stop()
 if 'state' not in st.session_state:
     st.session_state.state=initial()
     if 'storage' in st.secrets:
@@ -32,6 +43,8 @@ if 'state' not in st.session_state:
             else: st.warning('No existe la fila carla en Supabase. Configúrala antes de guardar.')
         except Exception as e: st.warning('No se pudo cargar el almacenamiento. No se guardarán cambios hasta recargar correctamente.');st.session_state.storage_failed=True
 s=st.session_state.state
+s.setdefault('attempts',[])
+s.setdefault('sheets',[])
 
 def save():
     if 'storage' in st.secrets and not st.session_state.get('storage_failed'):
@@ -42,17 +55,9 @@ def save():
 st.title('🦄 Misión Súper Repaso')
 st.caption('Carla · 3.º de Primaria · Diciembre 2026')
 if 'storage' not in st.secrets: st.info('Modo sesión: descarga una copia JSON antes de cerrar. Puedes activar guardado permanente con Supabase.')
-if 'auth' in st.secrets:
-    import hmac
-    if not st.session_state.get('authenticated'):
-        password=st.text_input('Contraseña familiar',type='password')
-        if st.button('Entrar'):
-            if hmac.compare_digest(password,str(st.secrets['auth']['password'])): st.session_state.authenticated=True;st.rerun()
-            else: st.error('Contraseña incorrecta')
-        st.stop()
 completed=sum(t['done'] for t in s['tasks']); a,b,c=st.columns(3);a.metric('Tareas realizadas',f'{completed}/{len(s["tasks"])}');b.metric('Estrellas',len(s['stars']));c.metric('Contenidos dominados',sum(v=='Dominado' for v in s['levels'].values()))
 st.progress(completed/max(1,len(s['tasks'])))
-page=st.sidebar.radio('Menú',['📅 Calendario','📝 Tareas','📚 Seguimiento','⭐ Recompensas','💾 Copias'])
+page=st.sidebar.radio('Menú',['📅 Calendario','🎮 Practicar','📝 Tareas','📚 Seguimiento','⭐ Recompensas','📷 Fichas','⏳ Concentración','🎧 Dictados','🧠 Memoria','🖨️ Imprimir','💾 Copias'])
 if page=='📅 Calendario':
     month=st.date_input('Mes del calendario',dt.date(2026,12,1),key='month');st.subheader(month.strftime('%m / %Y'))
     cols=st.columns(7)
@@ -71,6 +76,53 @@ if page=='📅 Calendario':
     note=st.text_area('Observaciones del día',s['notes'].get(selected.isoformat(),''),key='note'+selected.isoformat())
     if st.button('Guardar observaciones'): s['notes'][selected.isoformat()]=note;save()
     st.caption('Repaso escolar confirmado: 3 y 10 Lengua; 9 y 11 Matemáticas. El resto es una propuesta flexible.')
+elif page=='🎮 Practicar':
+    st.header('🎮 Entrena tus superpoderes')
+    tasks=sorted(s['tasks'],key=lambda t:t['date'])
+    options=['libre']+[t['id'] for t in tasks]
+    lookup={t['id']:t for t in tasks}
+    chosen=st.selectbox('Elige una tarea',options,format_func=lambda x:'Práctica libre' if x=='libre' else lookup[x]['date']+' · '+lookup[x]['title'])
+    task=lookup.get(chosen)
+    if task:
+        st.info(task['notes'] or task['title'])
+        st.caption('Ejercicios de refuerzo; no sustituyen las fichas de la profesora.')
+        extras.show_sheets(s,chosen)
+    topic=st.selectbox('Contenido',suggested(task) if task else list(LESSONS),key='topic'+chosen)
+    st.subheader(topic)
+    st.write(LESSONS[topic][0]);st.success('Ejemplo: '+LESSONS[topic][1])
+    level=st.selectbox("Dificultad",["Inicial","Normal","Avanzada"],index=1)
+    context=chosen+topic+level
+    if st.session_state.get('quiz_context')!=context or st.button('🔄 Nueva ronda'):
+        st.session_state.quiz_context=context;st.session_state.quiz_seed=uuid.uuid4().hex;st.session_state.quiz_result=None
+    seed=st.session_state.quiz_seed
+    passage,questions=generate(topic,seed,level)
+    if passage: st.info(passage)
+    with st.form('quiz'+seed):
+        answers=[]
+        for i,(q,a,opts) in enumerate(questions):
+            st.markdown(f'**{i+1}. {q}**')
+            answers.append(st.radio('Respuesta',opts,index=None,key=seed+str(i),label_visibility='collapsed') if opts else st.text_input('Respuesta',key=seed+str(i)))
+        submitted=st.form_submit_button('Comprobar respuestas')
+    if submitted:
+        if any(x is None or not str(x).strip() for x in answers): st.warning('Completa todas las respuestas.')
+        else:
+            score=sum(str(x).strip().casefold()==a.casefold() for x,(_,a,_) in zip(answers,questions))
+            st.session_state.quiz_result=(score,answers)
+            if not any(a.get('id')==seed for a in s['attempts']):
+                s['attempts'].append(dict(id=seed,topic=topic,score=score,total=len(questions),date=dt.date.today().isoformat(),task=chosen));save()
+    result=st.session_state.get('quiz_result')
+    if result:
+        score,answers=result
+        st.metric('Aciertos',f'{score}/{len(questions)}');st.progress(score/len(questions))
+        if score==len(questions): st.success('¡Misión conseguida!');st.balloons()
+        else: st.info('¡Buen esfuerzo! Revisa las respuestas y vuelve a intentarlo.')
+        for i,(q,a,_) in enumerate(questions):
+            if str(answers[i]).strip().casefold()==a.casefold(): st.write(f'✅ {q}: {a}')
+            else: st.write(f'💡 {q} — respuesta correcta: {a}')
+    if task and st.button('Marcar tarea como realizada (incluidas las fichas del colegio)'):
+        task['done']=True;save();st.success('Tarea completada')
+    if s['attempts']:
+        st.subheader('Últimas prácticas');st.dataframe([{k:a[k] for k in ('date','topic','score','total')} for a in s['attempts'][-15:][::-1]],hide_index=True)
 elif page=='📝 Tareas':
     import uuid
     st.subheader('Añadir tareas de Gema')
@@ -104,6 +156,11 @@ elif page=='⭐ Recompensas':
             else:s['stars'].remove(date)
             save();st.rerun()
     for n,label in [(3,'Elegir una película'),(6,'Preparar un postre'),(10,'Elegir un plan familiar'),(13,'Diploma de Súper Estudiante')]: st.write(('🏆' if len(s['stars'])>=n else '🔒')+f' {n} estrellas: {label}')
+elif page=='📷 Fichas': extras.sheets(s,save)
+elif page=='⏳ Concentración': extras.timer()
+elif page=='🎧 Dictados': extras.dictation(s,save)
+elif page=='🧠 Memoria': extras.memory(s,save)
+elif page=='🖨️ Imprimir': extras.printable()
 else:
     st.download_button('Descargar copia JSON',json.dumps(s,ensure_ascii=False,indent=2),'repaso.json','application/json')
     file=st.file_uploader('Restaurar copia',type='json')
