@@ -200,27 +200,48 @@ def worksheet_pdf(topic, passage, qs):
         if solutions: story.append(PageBreak())
         header=Table([[[p('MISIÓN SÚPER REPASO  •  3.º PRIMARIA',10,True,accent),Spacer(1,5),p(('Soluciones: ' if solutions else '')+topic,23,True),p('Guía de corrección' if solutions else '¡Cada pequeño paso cuenta!',11)],mascot()]],colWidths=[410,101]);header.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),pale),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),12)]));story.extend([header,Spacer(1,12)])
         if not solutions:
-            story.extend([p('Nombre: __________________________    Fecha: ______________',11),Spacer(1,8),p('Lee y marca la respuesta correcta.' if language else 'Resuelve las operaciones. Puedes usar el espacio para calcular.',11),Spacer(1,8)])
+            story.extend([p('Nombre: __________________________    Fecha: ______________',11),Spacer(1,8),p('Lee cada enunciado y responde según las instrucciones.' if language else 'Resuelve las operaciones. Puedes usar el espacio para calcular.',11),Spacer(1,8)])
             if passage: story.extend([card([p('Lee con atención',12,True,accent),Spacer(1,4),p(passage,11)],pale),Spacer(1,8)])
         for i,(q,a,opts) in enumerate(qs):
             content=[p(f'{i+1}.  {q}',13,True)]
             if solutions: content.extend([Spacer(1,5),p('Respuesta: '+a,12,True,accent)])
             elif opts: content.extend([Spacer(1,6),p('     '.join('□ '+o for o in opts).replace('□','[ ]'),11)])
-            else: content.extend([Spacer(1,18),p('Resultado: ____________________',12)])
+            else: content.extend([Spacer(1,18),p('Respuesta: ______________________________' if language else 'Resultado: ____________________',12)])
             story.extend([KeepTogether([card(content,HexColor(colors[i%5])),Spacer(1,8)])])
         if not solutions: story.extend([Spacer(1,4),p('Mi esfuerzo de hoy:   [ ] Bien    [ ] Muy bien    [ ] ¡Lo he intentado!',11,True,accent)])
     def footer(c,doc):
         c.setFillColor(accent);c.setFont('Helvetica',9);c.drawString(42,22,'Misión Súper Repaso  |  Aprende a tu ritmo');c.drawRightString(553,22,str(doc.page))
     doc.build(story,onFirstPage=footer,onLaterPages=footer);return out.getvalue()
 
+def worksheet_questions(topic, seed, level):
+    passage, qs = generate(topic, seed, level)
+    if topic == 'Sustantivos':
+        r = random.Random(seed)
+        examples = [
+            ('Rodea el sustantivo.', 'conejo', ['bonito','conejo','correr']),
+            ('Subraya los sustantivos: La princesa juega con su perro en el jardín.', 'princesa, perro, jardín', None),
+            ('Escribe tres nombres de animales.', 'Respuesta libre: gato, perro, caballo.', None),
+            ('Identifica el sustantivo propio.', 'Valencia', ['Valencia','ciudad','playa']),
+            ('Completa con un sustantivo: El ___ duerme en el sofá.', 'Respuesta libre: gato.', None),
+            ('Subraya los sustantivos: La niña lleva una mochila al colegio.', 'niña, mochila, colegio', None),
+            ('Rodea el sustantivo que nombra un lugar.', 'biblioteca', ['biblioteca','alegre','saltar']),
+            ('Escribe dos nombres de objetos de clase.', 'Respuesta libre: lápiz, cuaderno.', None),
+        ]
+        qs = r.sample(examples, 5)
+        qs = [(q,a,r.sample(o,len(o)) if o else None) for q,a,o in qs]
+    return passage, qs
+
 def printable():
     st.header('🖨️ Fichas imprimibles'); topic=st.selectbox('Contenido',list(LESSONS),key='print_topic'); seed=st.session_state.setdefault('pdfseed_'+topic,uuid.uuid4().hex)
     level=st.selectbox('Dificultad',['Inicial','Normal','Avanzada'],index=1,key='pdf_level') if topic in list(LESSONS)[4:] else 'Normal'
     if st.button('Otra ficha'): st.session_state['pdfseed_'+topic]=uuid.uuid4().hex;st.rerun()
-    passage,qs=generate(topic,seed,level); pdf=worksheet_pdf(topic,passage,qs)
+    passage,qs=worksheet_questions(topic,seed,level); pdf=worksheet_pdf(topic,passage,qs)
     import unicodedata
     slug=unicodedata.normalize('NFKD',topic).encode('ascii','ignore').decode().lower().replace(' ','-')
     st.caption('Ficha preparada: '+topic)
     if passage: st.info(passage)
-    for q,_,_ in qs: st.write(q)
+    for i,(q,_,opts) in enumerate(qs,1):
+        st.markdown(f'**{i}. {q}**')
+        if opts: st.write('  ·  '.join(opts))
+        else: st.caption('________________________________')
     st.download_button('Descargar ficha de '+topic,pdf,f'ficha-{slug}.pdf','application/pdf',key='pdf_download_'+slug+'_'+seed+'_'+level,on_click='ignore')
